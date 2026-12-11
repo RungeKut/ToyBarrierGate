@@ -77,7 +77,7 @@ bool TestMove::Poll(Stepper28Byj48* motor)
         elapsedUs = MOVE_TIME_US;
     }
 
-    const uint16_t target = StepsAt(elapsedUs);
+    const uint16_t target = Motion::StepsAt(Motion::Default(), elapsedUs);
     while (target != passed)
     {
         ++passed;

@@ -1,24 +1,34 @@
 # -*- coding: utf-8 -*-
-"""Графики для документации: профиль хода, цикл работы, время работы от аккумулятора.
+"""Графики для документации: профиль хода, цикл работы, время работы от аккумулятора и звук.
 
 Запуск из корня проекта: python tools/make_charts.py
 Результат — PNG в docs/images/. Нужны matplotlib и numpy.
+
+Графики звука строятся по tools/voice/build/preview.wav — это отсчёты ШИМ вывода D3, которые
+выдала симуляция tests/host/run.sh. Пока превью нет, графики звука пропускаются.
 """
 
 import os
 import sys
+import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 import model as M
 import plotstyle as S
 
-OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "images")
-FILES = ["profile.png", "cycle.png", "runtime.png"]   # Файлы, которые создаёт этот скрипт
+TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+OUT_DIR = os.path.join(TOOLS_DIR, "..", "docs", "images")
+VOICE_BUILD = os.path.join(TOOLS_DIR, "voice", "build")
+PREVIEW = os.path.join(VOICE_BUILD, "preview.wav")     # Выход D3 из симуляции: WAV 8 кГц, 8 бит
+FILES = ["profile.png", "cycle.png", "runtime.png"]   # Файлы, которые всегда создаёт этот скрипт
+SOUND_FILES = ["sound-voice.png", "sound-siren.png", "sound-ding.png"]   # Нужен preview.wav
+VOICE_RATE = 6000                                      # Частота отсчётов фраз, как в encode_voice.py
 
 SCHEME = {"boost5": "Повышающий до 5 В\nна пин 5V", "boostvin": "Повышающий до 7,5 В\nна Vin",
           "direct": "Банка напрямую\nна пин 5V"}
@@ -187,15 +197,97 @@ def runtime():
     S.save(fig, os.path.join(OUT_DIR, "runtime.png"))
 
 
+def read_preview():
+    """Выход D3 из превью: (частота, отсчёты, время). Нет превью — None."""
+    if not os.path.exists(PREVIEW):
+        return None
+    src = wave.open(PREVIEW, "rb")
+    try:
+        rate = src.getframerate()
+        raw = src.readframes(src.getnframes())
+    finally:
+        src.close()
+    values = (np.frombuffer(raw, dtype=np.uint8).astype(float) - 128.0) / 127.0
+    return rate, values, np.arange(len(values)) / float(rate)
+
+
+def sound_figure(name, title, start, end, draw=None):
+    """Две панели по отрезку превью: сигнал во времени и спектрограмма; draw рисует верхнюю панель."""
+    draw = draw_wave if (draw is None) else draw
+    rate, values, t = read_preview()
+    part = (t >= start) & (t <= end)
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 5.8), dpi=100, sharex=True)
+    fig.subplots_adjust(left=0.10, right=0.90, top=0.87, bottom=0.10, hspace=0.14)
+    fig.suptitle(title, x=0.10, ha="left", fontsize=13, fontweight="bold", color=S.INK)
+    draw(ax1, t[part], values[part], rate, start)
+    ax1.set_ylabel("Выход D3,\nдоля шкалы", fontsize=10)
+    ax1.set_ylim(-1.15, 1.15)
+    ax1.set_yticks([-1, -0.5, 0, 0.5, 1])
+    with np.errstate(divide="ignore"):   # В тишине спектр нулевой: логарифм бесконечен, он отбрасывается
+        ax2.specgram(values[part], NFFT=256, Fs=rate, noverlap=224, cmap="YlGnBu", vmin=-75, vmax=-15,
+                     xextent=(start, end))
+    ax2.set_xlim(start, start + float(np.sum(part)) / rate)   # Без пустых полей по краям спектрограммы
+    ax2.set_ylim(0, 3400)
+    ax2.set_yticks([0, 520, 1100, 2000, 3000])
+    ax2.set_ylabel("Частота, Гц", fontsize=10)
+    ax2.set_xlabel("Время от включения питания, с", fontsize=10)
+    ax2.grid(False)
+    S.save(fig, os.path.join(OUT_DIR, name))
+
+
+def draw_wave(ax, t, values, rate, start):
+    """Сигнал на верхней панели."""
+    ax.plot(t, values, color=S.RED, lw=0.7)
+    ax.axhline(0, color=S.GREY, lw=0.8)
+
+
+def sound_voice():
+    """«Привет!» при включении: выход прошивки поверх образца и спектрограмма."""
+    ref_path = os.path.join(VOICE_BUILD, "hello.pcm")
+    reference = None
+    if os.path.exists(ref_path):
+        reference = np.fromfile(ref_path, dtype="<i2").astype(float) / 32767.0
+
+    def wave_with_reference(ax, t, values, rate, start):
+        if reference is not None:
+            ax.plot(np.arange(len(reference)) / float(VOICE_RATE), reference, color=S.GREY, lw=2.6,
+                    solid_capstyle="round")
+        draw_wave(ax, t, values, rate, start)
+        ax.legend(handles=[Line2D([], [], color=S.GREY, lw=2.6, label="образец — синтез голоса"),
+                           Line2D([], [], color=S.RED, lw=1.2, label="выход D3 — как посчитала прошивка")],
+                  loc="upper right", fontsize=10)
+
+    duration = (len(reference) / float(VOICE_RATE)) if (reference is not None) else 1.0
+    fig_end = duration + 0.15
+    sound_figure("sound-voice.png", "«Привет!» при включении питания", 0.0, fig_end, draw=wave_with_reference)
+
+
+def sound_siren():
+    """Сирена: «клац» в начале хода и подъёмы тона до конца хода."""
+    sound_figure("sound-siren.png", "Сирена хода: «клац» и подъёмы тона 520…1100 Гц", 20.40, 24.60)
+
+
+def sound_ding():
+    """«Динь»: два тона, когда стрела поднята."""
+    sound_figure("sound-ding.png", "«Динь»: стрела поднята — 1319 и 1047 Гц", 5.95, 6.50, draw=draw_wave)
+
+
 def main():
     S.setup()
     os.makedirs(OUT_DIR, exist_ok=True)
     profile()
     cycle()
     runtime()
-    for name in FILES:
+    if os.path.exists(PREVIEW):
+        sound_voice()
+        sound_siren()
+        sound_ding()
+    else:
+        print("нет %s — графики звука пропущены. Их создаст tests/host/run.sh" % os.path.normpath(PREVIEW))
+    for name in FILES + SOUND_FILES:
         path = os.path.join(OUT_DIR, name)
-        print("  %-12s %6d КБ" % (name, os.path.getsize(path) // 1024))
+        if os.path.exists(path):
+            print("  %-16s %6d КБ" % (name, os.path.getsize(path) // 1024))
 
 
 if __name__ == "__main__":

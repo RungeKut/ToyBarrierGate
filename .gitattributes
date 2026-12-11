@@ -8,3 +8,4 @@
 *.h text
 *.cpp text
 *.hex -text
+*.ps1 text eol=crlf

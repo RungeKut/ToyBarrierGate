@@ -2,3 +2,5 @@
 .vscode/
 __pycache__/
 *.pyc
+tools/voice/wav/
+tools/voice/build/

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Схемы для документации: обложка, подключение и четыре варианта питания.
+"""Схемы для документации: обложка, подключение, кнопка, звук и четыре варианта питания.
 
 Запуск из корня проекта: python tools/make_diagrams.py
 Результат — PNG в docs/images/. Нужен matplotlib.
@@ -16,8 +16,8 @@ from matplotlib.patches import Arc, Circle
 import plotstyle as S
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "images")
-FILES = ["hero.png", "wiring.png", "power-usb.png", "power-boost5.png", "power-boostvin.png",
-         "power-direct.png"]
+FILES = ["hero.png", "wiring.png", "button.png", "speaker.png", "power-usb.png", "power-boost5.png",
+         "power-boostvin.png", "power-direct.png"]
 
 POST = "#556070"        # Стойка шлакбаума
 CAR = "#3568c0"         # Игрушечная машинка
@@ -222,6 +222,137 @@ def wiring():
     S.save(fig, os.path.join(OUT_DIR, "wiring.png"))
 
 
+# =============================== Кнопка и звук ===============================
+
+def uno_side(ax, y0, h, pins):
+    """Блок Arduino UNO слева с подписанными выводами на правом крае; pins — [(имя, y)]."""
+    S.rbox(ax, 3, y0, 24, h, fc=BOARD, ec=S.TEAL, lw=1.4, r=0.8, z=2)
+    S.label(ax, 15, y0 + h - 2.2, "Arduino UNO", size=11, weight="bold", color=S.TEAL, z=5)
+    for name, y in pins:
+        line(ax, [(18, y), (26.2, y)], S.TEAL, lw=0.9, z=4)
+        S.label(ax, 25.6, y, name, size=8.5, weight="bold", ha="right", z=6)
+        pin(ax, 27.0, y, S.TEAL)
+
+
+def button():
+    """Кнопка: между D13 и GND, без резистора — подтяжка включена в контроллере."""
+    fig, ax = sheet(10, 2.0)
+    top, bottom = 10.2, 4.7          # Провода D13 и GND
+    left, right = 58.5, 69.5         # Неподвижные выводы кнопки
+    S.label(ax, 2, 18.6, "Кнопка: между выводом D13 и GND", size=11, weight="bold", ha="left")
+    uno_side(ax, 2.6, 11.2, [("D13", top), ("GND", bottom)])
+
+    S.rbox(ax, 54.0, 5.7, 20.0, 10.5, fc="none", ec=S.GREY, lw=1.0, r=0.6, ls=(0, (4, 3)), z=1)
+    S.wire(ax, [(27.6, top), (left - 0.7, top)], WIRE_INK, lw=1.8, arrow=False)
+    circle(ax, left, top, 0.6, S.INK, z=6)
+    circle(ax, right, top, 0.6, S.INK, z=6)
+    line(ax, [(left - 1.6, top + 2.1), (right + 1.6, top + 1.3)], S.INK, lw=2.2, z=6)   # Планка над выводами
+    S.wire(ax, [(right + 0.6, top), (77.5, top), (77.5, bottom), (27.6, bottom)], WIRE_INK, lw=1.8,
+           arrow=False)
+    S.label(ax, 64.0, 14.8, "SB1 — тактовая кнопка", size=8.5, weight="bold", z=6)
+    S.label(ax, 64.0, 7.9, "планка замыкает выводы", size=8, color=S.MUTED, z=6)
+
+    S.label(ax, 29.6, 8.8, "резистор не нужен: подтяжка к 5 В", size=8, color=S.MUTED, ha="left")
+    S.label(ax, 29.6, 7.5, "уже в контроллере. Нажатие", size=8, color=S.MUTED, ha="left")
+    S.label(ax, 29.6, 6.2, "соединяет D13 с GND", size=8, color=S.MUTED, ha="left")
+    S.label(ax, 2, 1.1, "Кнопка нормально разомкнутая, любая на замыкание. Дребезг контактов обрабатывает "
+            "прошивка.", size=8.5, color=S.MUTED, ha="left")
+    S.save(fig, os.path.join(OUT_DIR, "button.png"))
+
+
+def resistor(ax, x, y, text, w=9.0):
+    """Резистор горизонтально: левый край в x, ось на y."""
+    S.rbox(ax, x, y - 1.3, w, 2.6, fc="#ffffff", ec=S.INK, lw=1.0, r=0.4, z=4)
+    S.label(ax, x + w / 2, y, text, size=8.5, weight="bold", z=6)
+
+
+def diode(ax, x, anode_y, cathode_y, name):
+    """Диод вертикально между двумя точками линии: анода на anode_y, катода (плашка со штрихом)
+    на cathode_y; сама линия-провод уже проведена."""
+    S.polygon(ax, [(x - 1.3, anode_y), (x + 1.3, anode_y), (x, cathode_y)], "#ffffff", ec=S.INK, lw=1.0, z=4)
+    line(ax, [(x - 1.3, cathode_y), (x + 1.3, cathode_y)], S.INK, lw=1.8, z=5)
+    S.label(ax, x + 1.8, 0.5 * (anode_y + cathode_y), name, size=8.5, weight="bold", ha="left", z=6)
+
+
+def transistor_npn(ax, cx, cy):
+    """Транзистор NPN: база слева, коллектор вправо-вверх, эмиттер со стрелкой вправо-вниз."""
+    circle(ax, cx, cy, 3.6, "#ffffff", ec=S.INK, lw=1.1, z=4)
+    bar = cx - 1.9
+    line(ax, [(bar, cy - 1.9), (bar, cy + 1.9)], S.INK, lw=2.2, z=5)
+    line(ax, [(bar, cy + 0.9), (cx + 2.0, cy + 2.9)], S.INK, lw=1.1, z=5)
+    line(ax, [(bar, cy - 0.9), (cx + 2.0, cy - 2.9)], S.INK, lw=1.1, z=5)
+    length = math.hypot(2.0, 1.8)
+    ux, uy = 2.0 / length, -1.8 / length   # Направление эмиттера
+    tip = (cx + 2.0, cy - 2.9)
+    tail = (tip[0] - ux * 1.5, tip[1] - uy * 1.5)
+    S.polygon(ax, [tip, (tail[0] - uy * 0.55, tail[1] + ux * 0.55), (tail[0] + uy * 0.55, tail[1] - ux * 0.55)],
+              S.INK, z=6)
+    S.label(ax, cx + 0.1, cy, "NPN", size=7, weight="bold", color=S.MUTED, z=6)
+
+
+def speaker(ax, x, y):
+    """Динамик: коробка от x и раструб вправо; выводы слева и справа на оси y."""
+    S.rbox(ax, x, y - 2.6, 4.0, 5.2, fc="#ffffff", ec=S.INK, lw=1.0, r=0.3, z=4)
+    S.polygon(ax, [(x + 4.0, y - 2.6), (x + 9.2, y - 4.3), (x + 9.2, y + 4.3), (x + 4.0, y + 2.6)],
+              "#ffffff", ec=S.INK, lw=1.0, z=4)
+
+
+def sound_circuit():
+    """Звук: D3 через резистор на базу транзистора; динамик с конденсатором и двумя диодами."""
+    fig, ax = sheet(10, 3.4)
+    S.label(ax, 2, 32.6, "Звук: D3 → резистор → транзистор → конденсатор → динамик → 5 В", size=11,
+            weight="bold", ha="left")
+    uno_side(ax, 5.5, 21.0, [("D3", 20.0), ("GND", 12.5), ("5V", 8.5)])
+    rail, tap_y = 29.0, 23.0        # Провод +5 В поверху; высота ветви от коллектора к конденсатору
+    coll_x, diode_x = 57.5, 61.0    # Вертикаль коллектора и вертикаль диодов
+    cap_x = 65.4                    # Левая обкладка конденсатора
+
+    # База: D3 → R1 → база VT1
+    S.wire(ax, [(27.6, 20.0), (30.4, 20.0)], WIRE_INK, lw=1.8, arrow=False)
+    resistor(ax, 30.4, 20.0, "1 кОм")
+    line(ax, [(39.4, 20.0), (46.0, 20.0), (46.0, 16.0), (53.6, 16.0)], WIRE_INK, lw=1.8, z=4)
+    S.label(ax, 49.8, 17.3, "база", size=7.5, color=S.MUTED, z=6)
+    S.label(ax, 52.0, 19.3, "VT1", size=8.5, weight="bold", ha="right", z=6)
+
+    # Транзистор: эмиттер вниз на GND, коллектор вверх до ветви
+    transistor_npn(ax, 55.5, 16.0)
+    line(ax, [(coll_x, 13.1), (coll_x, 12.5)], WIRE_INK, lw=1.8, z=4)
+    line(ax, [(coll_x, 18.9), (coll_x, tap_y)], WIRE_INK, lw=1.8, z=4)
+
+    # Два диода между GND и +5 В: путь току катушки, когда транзистор закрыт
+    line(ax, [(diode_x, rail), (diode_x, 12.5)], WIRE_INK, lw=1.4, z=3)
+    line(ax, [(27.6, 12.5), (diode_x, 12.5)], WIRE_INK, lw=1.8, z=4)
+    line(ax, [(coll_x, tap_y), (cap_x, tap_y)], WIRE_INK, lw=1.8, z=4)
+    diode(ax, diode_x, tap_y + 1.2, rail - 0.8, "VD1")
+    diode(ax, diode_x, 16.4, 19.6, "VD2")
+    for x, y in ((coll_x, 12.5), (diode_x, 12.5), (coll_x, tap_y), (diode_x, tap_y)):
+        circle(ax, x, y, 0.45, S.INK, z=7)
+
+    # Конденсатор: плюсовой обкладкой к динамику — она со стороны 5 В; за ним динамик
+    line(ax, [(cap_x, tap_y - 1.7), (cap_x, tap_y + 1.7)], S.INK, lw=1.8, z=5)
+    line(ax, [(cap_x + 1.4, tap_y - 1.7), (cap_x + 1.4, tap_y + 1.7)], S.INK, lw=1.8, z=5)
+    S.label(ax, cap_x + 2.3, tap_y + 2.0, "+", size=9, weight="bold", ha="left", z=6)
+    line(ax, [(cap_x + 1.4, tap_y), (70.0, tap_y)], WIRE_INK, lw=1.8, z=4)
+    speaker(ax, 70.0, tap_y)
+    S.label(ax, 66.2, 19.0, "C1 220…470 мкФ", size=8, color=S.MUTED, ha="left", z=6)
+    S.label(ax, 76.0, 16.6, "динамик\nиз игрушки", size=8, color=S.MUTED, z=6)
+
+    # Провод +5 В: от линии диодов поверху, вниз и назад на вывод 5V; динамик включён в него
+    line(ax, [(diode_x, rail), (93.0, rail), (93.0, 8.5), (27.6, 8.5)], WIRE_RED, lw=1.8, z=3)
+    line(ax, [(79.2, tap_y), (86.5, tap_y), (86.5, rail)], WIRE_RED, lw=1.8, z=4)
+    circle(ax, 86.5, rail, 0.45, WIRE_RED, z=7)
+    S.label(ax, 31.0, 10.0, "+5 В", size=8.5, weight="bold", color=WIRE_RED, ha="left", z=6)
+    S.label(ax, 31.0, 14.0, "GND", size=8.5, weight="bold", color=WIRE_INK, ha="left", z=6)
+
+    S.label(ax, 2, 4.6, "VT1 — BC337, 2N2222, S8050, КТ815. VD1, VD2 — любые выпрямительные: 1N4007, КД105, "
+            "1N5819.", size=8.5, color=S.MUTED, ha="left")
+    S.label(ax, 2, 2.7, "Диоды дают току катушки путь, когда транзистор закрыт: без них этот ток гасит сам "
+            "транзистор и греет его.", size=8.5, color=S.MUTED, ha="left")
+    S.label(ax, 2, 0.8, "D3 — выход ШИМ. Пока звука нет, транзистор закрыт, и ток через динамик не идёт.",
+            size=8.5, color=S.MUTED, ha="left")
+    S.save(fig, os.path.join(OUT_DIR, "speaker.png"))
+
+
 # ================================= Питание =================================
 
 def battery(ax, x=3.0, cy=12.5):
@@ -323,6 +454,8 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     hero()
     wiring()
+    button()
+    sound_circuit()
     power_usb()
     power_boost5()
     power_boostvin()

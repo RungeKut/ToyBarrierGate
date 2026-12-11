@@ -140,6 +140,26 @@ void PrintIntervalProfile(const Move& move)
         (g_events[move.first + move.count / 2 + 1].timeUs - g_events[move.first + move.count / 2].timeUs) / 1000.0);
 }
 
+/// Строки журнала о состояниях: без строк со временем loop().
+std::vector<Line> StateLines()
+{
+    static std::vector<Line> lines;
+    static bool built = false;
+    if (!built)
+    {
+        for (size_t i = 0; i < g_lines.size(); ++i)
+        {
+            // Длина сравнения — длина образца: compare учёл бы и разницу длин строк
+            if (0 != g_lines[i].text.compare(0, 11, "   loop max"))
+            {
+                lines.push_back(g_lines[i]);
+            }
+        }
+        built = true;
+    }
+    return lines;
+}
+
 /// Время начала хода: по строке журнала — той же итерации loop(), что записала moveStartUs;
 /// без журнала — по событию «обмотки под током» перед ходом, если оно было.
 double StartUsOf(size_t moveIndex, double* tolUs)
@@ -147,7 +167,7 @@ double StartUsOf(size_t moveIndex, double* tolUs)
     if (LOG_TO_SERIAL)
     {
         *tolUs = 0.0;
-        return (double)g_lines[1U + 2U * moveIndex].timeUs;
+        return (double)StateLines()[1U + 2U * moveIndex].timeUs;
     }
     // Без журнала начало хода известно по расписанию с точностью до опроса пауз (1 мс)
     *tolUs = (double)MS;
@@ -334,26 +354,30 @@ void CheckLog()
         return;
     }
 
+    // Строки о состояниях: время в начале, затем «ms:»; строки времени loop() идут без времени
+    const std::vector<Line> states = StateLines();
     static const char* const TEXT[] = {"power on, arm is down", "raising", "up", "lowering", "down"};
-    CHECK(g_lines.size() == 1U + 2U * EXPECTED_MOVES, "журнал: строк %zu, должно %u", g_lines.size(),
+    CHECK(states.size() == 1U + 2U * EXPECTED_MOVES, "журнал: строк %zu, должно %u", states.size(),
         1U + 2U * EXPECTED_MOVES);
-    if (g_lines.empty())
+    if (states.empty())
     {
         return;
     }
-    CHECK(0U == g_lines[0].timeUs, "журнал: первая строка не в момент включения");
-    CHECK(EndsWith(g_lines[0].text, TEXT[0]), "журнал: первая строка не та: %s", g_lines[0].text.c_str());
-    for (size_t i = 1; i < g_lines.size(); ++i)
+    CHECK(0U == states[0].timeUs, "журнал: первая строка не в момент включения");
+    CHECK(EndsWith(states[0].text, TEXT[0]), "журнал: первая строка не та: %s", states[0].text.c_str());
+    CHECK(LOG_LOOP_TIME == (states.size() != g_lines.size()), "журнал: строки времени loop() %s",
+        LOG_LOOP_TIME ? "не напечатаны" : "напечатаны, хотя LOG_LOOP_TIME = false");
+    for (size_t i = 1; i < states.size(); ++i)
     {
         const size_t k = i - 1;
         const uint32_t cycleMs = (uint32_t)(k / 4) * CYCLE_MS;
         const uint32_t offsets[] = {0U, MOVE_TIME_MS, MOVE_TIME_MS + HOLD_UP_MS, 2U * MOVE_TIME_MS + HOLD_UP_MS};
         const uint32_t expectedUs = (STARTUP_MS + cycleMs + offsets[k % 4]) * MS;
-        const uint32_t dev = (g_lines[i].timeUs > expectedUs) ? (g_lines[i].timeUs - expectedUs)
-                                                              : (expectedUs - g_lines[i].timeUs);
-        CHECK(EndsWith(g_lines[i].text, TEXT[1 + (k % 4)]), "журнал: строка %zu не та: %s", i,
-            g_lines[i].text.c_str());
-        CHECK(dev <= 2U * MS, "журнал: строка %zu «%s» сошла с расписания на %u мкс", i, g_lines[i].text.c_str(),
+        const uint32_t dev = (states[i].timeUs > expectedUs) ? (states[i].timeUs - expectedUs)
+                                                             : (expectedUs - states[i].timeUs);
+        CHECK(EndsWith(states[i].text, TEXT[1 + (k % 4)]), "журнал: строка %zu не та: %s", i,
+            states[i].text.c_str());
+        CHECK(dev <= 2U * MS, "журнал: строка %zu «%s» сошла с расписания на %u мкс", i, states[i].text.c_str(),
             (unsigned)dev);
     }
 }
